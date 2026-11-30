@@ -15,6 +15,15 @@ BUDGET_EXCEEDED_MSG = "Cost budget exceeded — analysis truncated."
 NOT_AVAILABLE = "(not available: the step that should have produced this failed)"
 
 
+# Added to the prompts that are built from fetched data. The data can now hold nulls (a value the
+# provider did not return) and error notes; without this the model fills the gaps from memory.
+DATA_RULE = (
+    " Use only the data provided. Where a value is null, missing or marked as an error, say that it is "
+    "unavailable; never estimate or invent it."
+)
+NEWS_UNAVAILABLE = "(the news lookup failed; no news context is available)"
+
+
 def is_unavailable(text: str) -> bool:
     """True when a step's text is a failure notice rather than real analysis."""
     return text.startswith(UNAVAILABLE_PREFIX) or text == BUDGET_EXCEEDED_MSG
@@ -107,11 +116,19 @@ class FinancialResearchAgent:
         market_data = await self.tools.get_market_overview()
         quote = await self.tools.get_stock_quote(symbol)
 
+        # With no stock quote and no index at all there is nothing to analyse. Calling the model
+        # anyway made it write market commentary from memory, presented as analysis of the data.
+        indices = market_data.get("indices") or {}
+        indices_ok = any(isinstance(v, dict) and "error" not in v for v in indices.values())
+        if "error" in quote and not indices_ok:
+            logger.warning("step1_no_market_data", symbol=symbol)
+            return f"{UNAVAILABLE_PREFIX}: no market data could be retrieved."
+
         market_summary = json.dumps(market_data, indent=2)
         stock_summary = json.dumps(quote, indent=2)
 
         return await self._llm_call(
-            system="You are a financial analyst. Provide concise, factual market context analysis.",
+            system="You are a financial analyst. Provide concise, factual market context analysis." + DATA_RULE,
             user=f"""Analyze the market context for {company} ({symbol}).
 
 Market Overview:
@@ -132,10 +149,15 @@ Provide a 3-4 sentence market context analysis covering:
         logger.info("step2_financial_analysis", company=company)
 
         company_info = await self.tools.get_company_info(symbol)
+        if "error" in company_info:
+            # An unknown symbol or a failed fetch used to be passed to the model as "Company Data",
+            # which then wrote plausible fundamentals from memory and the report called itself complete.
+            logger.warning("step2_no_company_data", symbol=symbol)
+            return f"{UNAVAILABLE_PREFIX}: company data could not be retrieved."
         info_summary = json.dumps(company_info, indent=2)
 
         return await self._llm_call(
-            system="You are a financial analyst specializing in fundamental analysis.",
+            system="You are a financial analyst specializing in fundamental analysis." + DATA_RULE,
             user=f"""Analyze the financial fundamentals of {company} ({symbol}).
 
 Company Data:
@@ -157,15 +179,23 @@ Keep it factual and data-driven. 4-5 sentences.""",
 
         news = await self.tools.get_news(f"{company} stock risks {datetime.now(timezone.utc).year}")
 
+        # With neither the financial analysis nor any news there is nothing to assess risks from.
+        if financial_analysis == NOT_AVAILABLE and "error" in news:
+            logger.warning("step3_no_inputs", symbol=symbol)
+            return f"{UNAVAILABLE_PREFIX}: no financial analysis or news was available to assess risks from."
+
+        # A failed lookup is not "no news": say so, rather than showing the model an empty list.
+        news_context = NEWS_UNAVAILABLE if "error" in news else json.dumps(news.get("articles", [])[:3], indent=2)
+
         return await self._llm_call(
-            system="You are a risk analyst. Be objective and highlight genuine concerns.",
+            system="You are a risk analyst. Be objective and highlight genuine concerns." + DATA_RULE,
             user=f"""Assess the key risks for {company} ({symbol}).
 
 Financial Analysis Summary:
 {financial_analysis[:300]}
 
 Recent News Context:
-{json.dumps(news.get('articles', [])[:3], indent=2)}
+{news_context}
 
 Identify 3-4 specific risks covering:
 1. Market/competitive risks
