@@ -53,11 +53,24 @@ class FinancialTools:
     def __init__(self):
         self.tool_calls: list[dict] = []
 
+    @staticmethod
+    def _digest(result) -> str:
+        """Short SHA-256 of the whole result (result_summary keeps only 200 characters).
+
+        A top-level "timestamp" is left out: it records when the call ran, not what came back,
+        and would make the digest differ on every run.
+        """
+        if isinstance(result, dict):
+            result = {k: v for k, v in result.items() if k != "timestamp"}
+        blob = json.dumps(result, sort_keys=True, default=str)
+        return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
     def _log_tool_call(self, tool: str, params: dict, result: dict):
         self.tool_calls.append({
             "tool": tool,
             "params": params,
             "result_summary": str(result)[:200],
+            "result_sha256": self._digest(result),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
 
@@ -204,10 +217,23 @@ class FinancialTools:
         return result
 
     def compute_reproducibility_hash(self, company: str, tool_calls: list) -> str:
-        """Generate a hash for report reproducibility verification."""
+        """Generate a hash for report reproducibility verification.
+
+        Covers what each tool was asked (its params, so the symbol) and what it returned (the
+        result digest). It used to hash only the company name and the tool names, so every
+        report on one company that day got the same hash whatever the data was, and two
+        different reports could not be told apart by it. Timestamps stay out of it.
+        """
         payload = json.dumps({
             "company": company,
-            "tool_calls": [t["tool"] for t in tool_calls],
+            "tool_calls": [
+                {
+                    "tool": t["tool"],
+                    "params": t.get("params"),
+                    "result_sha256": t.get("result_sha256"),
+                }
+                for t in tool_calls
+            ],
             "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-        }, sort_keys=True)
+        }, sort_keys=True, default=str)
         return hashlib.sha256(payload.encode()).hexdigest()[:16]

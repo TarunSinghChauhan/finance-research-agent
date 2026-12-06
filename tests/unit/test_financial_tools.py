@@ -30,13 +30,15 @@ def test_reproducibility_hash_differs_for_different_tool_calls():
     assert h1 != h2
 
 
-def test_reproducibility_hash_ignores_tool_call_order_details_beyond_tool_name():
+def test_reproducibility_hash_depends_on_what_each_tool_was_asked():
+    # This used to assert the opposite (a different symbol gave the same hash), which pinned
+    # the bug: the hash could not tell two different reports apart.
     tools = FinancialTools()
     calls_a = [{"tool": "get_stock_quote", "params": {"symbol": "AAPL"}}]
     calls_b = [{"tool": "get_stock_quote", "params": {"symbol": "DIFFERENT"}}]
     h1 = tools.compute_reproducibility_hash("AAPL", calls_a)
     h2 = tools.compute_reproducibility_hash("AAPL", calls_b)
-    assert h1 == h2
+    assert h1 != h2
 
 
 def test_log_tool_call_appends_entry():
