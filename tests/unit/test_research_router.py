@@ -122,14 +122,16 @@ async def test_run_research_success_stores_cleaned_report_and_marks_completed():
 
 
 @pytest.mark.asyncio
-async def test_run_research_failure_sets_failed_status_with_error_message():
+async def test_run_research_failure_sets_a_generic_failed_status():
     report_id = str(uuid.uuid4())[:8]
     request = ResearchRequest(company="Apple Inc", symbol="AAPL", query="test")
     fake_agent = MagicMock()
     fake_agent.research = AsyncMock(side_effect=RuntimeError("model timeout"))
     with patch("src.api.routers.research.FinancialResearchAgent", return_value=fake_agent):
         await _run_research(report_id, request)
-    assert _report_status[report_id] == "failed: model timeout"
+    # The exception text is logged, not exposed (it used to be returned as "failed: model timeout").
+    assert _report_status[report_id].startswith("failed")
+    assert "model timeout" not in _report_status[report_id]
     assert report_id not in _reports
 
 
