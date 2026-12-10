@@ -22,6 +22,11 @@ _report_status: dict[str, str] = {}
 # process grows with every request until it is restarted.
 MAX_STORED_REPORTS = 200
 
+# What a client sees when a report fails. The exception text stays in the server log: it comes
+# from the LLM provider, the HTTP client or our own code and can carry request URLs, headers or
+# internal details, and /research/status, /research/results and /research/reports are public.
+FAILED_STATUS = "failed: the analysis could not be completed; details are in the server log"
+
 
 def _is_finished(status: str) -> bool:
     return status == "completed" or status.startswith("failed")
@@ -88,7 +93,7 @@ async def _run_research(report_id: str, request: ResearchRequest):
     except Exception as e:
         import traceback
         logger.error("report_failed", report_id=report_id, error=str(e), traceback=traceback.format_exc())
-        _report_status[report_id] = f"failed: {str(e)}"
+        _report_status[report_id] = FAILED_STATUS
 
 
 @router.post("/analyze")
