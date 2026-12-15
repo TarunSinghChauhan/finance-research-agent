@@ -1,6 +1,8 @@
 import json
 import hashlib
 import math
+import os
+import uuid
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,6 +24,12 @@ _report_status: dict[str, str] = {}
 # process grows with every request until it is restarted.
 MAX_STORED_REPORTS = 200
 
+# Every analysis is a chain of LLM calls and POST /research/analyze needs no sign-in, so the
+# number running at once has to be bounded. Finished reports are evicted above, but nothing
+# limited pending/running ones: a burst of requests started that many analyses together (cost,
+# provider rate limits, memory) and none of them could be evicted while it ran.
+MAX_ACTIVE_REPORTS = int(os.getenv("MAX_ACTIVE_REPORTS", "5"))
+
 # What a client sees when a report fails. The exception text stays in the server log: it comes
 # from the LLM provider, the HTTP client or our own code and can carry request URLs, headers or
 # internal details, and /research/status, /research/results and /research/reports are public.
@@ -30,6 +38,24 @@ FAILED_STATUS = "failed: the analysis could not be completed; details are in the
 
 def _is_finished(status: str) -> bool:
     return status == "completed" or status.startswith("failed")
+
+
+def _active_reports() -> int:
+    return sum(1 for status in _report_status.values() if not _is_finished(status))
+
+
+def _new_report() -> str:
+    """Reserve a pending report id, or refuse with 429 when too many analyses are running."""
+    if _active_reports() >= MAX_ACTIVE_REPORTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many analyses are running right now. Please try again in a minute.",
+            headers={"Retry-After": "30"},
+        )
+    report_id = str(uuid.uuid4())[:8]
+    _report_status[report_id] = "pending"
+    _evict_finished_reports()
+    return report_id
 
 
 def _evict_finished_reports() -> None:
@@ -99,10 +125,7 @@ async def _run_research(report_id: str, request: ResearchRequest):
 @router.post("/analyze")
 async def analyze_company(request: ResearchRequest, background_tasks: BackgroundTasks):
     """Start a financial research analysis for a company."""
-    import uuid
-    report_id = str(uuid.uuid4())[:8]
-    _report_status[report_id] = "pending"
-    _evict_finished_reports()
+    report_id = _new_report()
     background_tasks.add_task(_run_research, report_id, request)
     return {
         "report_id": report_id,
@@ -165,15 +188,12 @@ async def sample_companies():
 @router.post("/analyze/sample")
 async def analyze_sample(background_tasks: BackgroundTasks):
     """Run a sample analysis on Apple Inc."""
-    import uuid
-    report_id = str(uuid.uuid4())[:8]
+    report_id = _new_report()
     request = ResearchRequest(
         company="Apple Inc",
         symbol="AAPL",
         query="Comprehensive investment analysis including growth prospects and risks",
     )
-    _report_status[report_id] = "pending"
-    _evict_finished_reports()
     background_tasks.add_task(_run_research, report_id, request)
     return {
         "report_id": report_id,
