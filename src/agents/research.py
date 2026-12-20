@@ -38,6 +38,20 @@ def _usable(text: str) -> str:
     return NOT_AVAILABLE if is_unavailable(text) else text
 
 
+# Earlier sections are handed to the later prompts whole. Each step is already bounded by its own
+# max_tokens (300-350 tokens, about 1,500 characters), so this cap is only a safety net. The
+# prompts used to cut them to 300 and 200 characters: the risk step saw the first two sentences of
+# the financial analysis, and the thesis was written from the first sentence or so of each section.
+MAX_SECTION_CHARS = 2000
+
+
+def _clip(text: str) -> str:
+    """The text for a later prompt: whole unless it is far longer than any step can produce."""
+    if len(text) <= MAX_SECTION_CHARS:
+        return text
+    return text[:MAX_SECTION_CHARS].rstrip() + " […]"
+
+
 class FinancialResearchAgent:
     """
     Autonomous financial research agent with 4-step structured reasoning:
@@ -192,7 +206,7 @@ Keep it factual and data-driven. 4-5 sentences.""",
             user=f"""Assess the key risks for {company} ({symbol}).
 
 Financial Analysis Summary:
-{financial_analysis[:300]}
+{_clip(financial_analysis)}
 
 Recent News Context:
 {news_context}
@@ -223,13 +237,13 @@ Be specific and evidence-based.""",
             user=f"""Synthesize the research on {company} ({symbol}) into a final analysis.
 
 Market Context:
-{market_context[:200]}
+{_clip(market_context)}
 
 Financial Analysis:
-{financial_analysis[:200]}
+{_clip(financial_analysis)}
 
 Risk Assessment:
-{risk_assessment[:200]}
+{_clip(risk_assessment)}
 
 Provide:
 1. Overall assessment (Bullish/Neutral/Bearish with reasoning)
