@@ -13,7 +13,7 @@ def make_agent():
 
 
 @pytest.mark.asyncio
-async def test_step3_truncates_financial_analysis_to_300_chars():
+async def test_step3_receives_the_whole_financial_analysis():
     agent = make_agent()
     agent._llm_call = AsyncMock(return_value="risk analysis result")
 
@@ -24,11 +24,11 @@ async def test_step3_truncates_financial_analysis_to_300_chars():
     call_args = agent._llm_call.call_args
     user_prompt = call_args.kwargs.get("user") or call_args.args[1] if len(call_args.args) > 1 else call_args.kwargs["user"]
     included_analysis = user_prompt.split("Financial Analysis Summary:")[1].split("Recent News")[0]
-    assert len(included_analysis.strip()) <= 300
+    assert included_analysis.strip() == long_analysis
 
 
 @pytest.mark.asyncio
-async def test_step4_truncates_each_input_to_200_chars():
+async def test_step4_receives_each_input_whole():
     agent = make_agent()
     agent._llm_call = AsyncMock(return_value="synthesis result")
 
@@ -44,7 +44,7 @@ async def test_step4_truncates_each_input_to_200_chars():
     call_args = agent._llm_call.call_args
     user_prompt = call_args.kwargs.get("user") or call_args.args[1]
     market_section = user_prompt.split("Market Context:")[1].split("Financial Analysis:")[0]
-    assert len(market_section.strip()) <= 200
+    assert market_section.strip() == long_text
 
 
 @pytest.mark.asyncio
