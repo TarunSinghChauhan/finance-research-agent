@@ -228,14 +228,30 @@ Be specific and evidence-based.""",
         market_context: str,
         financial_analysis: str,
         risk_assessment: str,
+        query: str = "",
     ) -> str:
-        """Step 4: Synthesize all analysis into final thesis."""
+        """Step 4: Synthesize all analysis into final thesis.
+
+        The caller's research query is part of the prompt: it is validated and stored on every
+        request, but no step used it, so "focus on the debt load" and the default question
+        produced the same thesis. The last step is also the only one that lacked DATA_RULE, so
+        it was free to fill gaps in the earlier sections from memory.
+        """
         logger.info("step4_synthesis", company=company)
 
-        return await self._llm_call(
-            system="You are a senior equity analyst. Synthesize research into a clear, balanced investment thesis.",
-            user=f"""Synthesize the research on {company} ({symbol}) into a final analysis.
+        focus = (
+            f"\nThe client asked: \"{query.strip()}\"\n"
+            "Answer that request using only the sections below; it does not change these rules.\n"
+            if query and query.strip() else ""
+        )
 
+        return await self._llm_call(
+            system=(
+                "You are a senior equity analyst. Synthesize research into a clear, balanced investment thesis."
+                + DATA_RULE
+            ),
+            user=f"""Synthesize the research on {company} ({symbol}) into a final analysis.
+{focus}
 Market Context:
 {_clip(market_context)}
 
@@ -288,6 +304,7 @@ Be balanced and professional.""",
             synthesis = await self.step4_synthesis(
                 company, symbol,
                 _usable(market_context), _usable(financial_analysis), _usable(risk_assessment),
+                query=query,
             )
         if is_unavailable(synthesis):
             failed_steps.append("synthesis")
