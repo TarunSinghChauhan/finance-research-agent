@@ -22,6 +22,8 @@ def test_llm_is_built_on_first_access_and_cached():
     client_cls.assert_called_once_with(
         api_key=research_module.settings.openrouter_api_key,
         base_url="https://openrouter.ai/api/v1",
+        timeout=float(research_module.settings.agent_timeout_seconds),
+        max_retries=1,
     )
     assert first is second
 
