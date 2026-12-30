@@ -77,9 +77,16 @@ class FinancialResearchAgent:
     def llm(self) -> AsyncOpenAI:
         """Lazily build the OpenRouter client so constructing the agent needs no API key."""
         if self._llm is None:
+            # AGENT_TIMEOUT_SECONDS (default 120) was declared in the settings and .env.example but
+            # never used, so every call ran with the SDK defaults: a 10 minute read timeout and 2
+            # retries. A provider that accepted the connection and then went quiet held one of the
+            # MAX_ACTIVE_REPORTS slots for up to half an hour per step. A call that times out is
+            # reported as "the model call failed" in the report (see _llm_call), not lost silently.
             self._llm = AsyncOpenAI(
                 api_key=settings.openrouter_api_key,
                 base_url="https://openrouter.ai/api/v1",
+                timeout=float(settings.agent_timeout_seconds),
+                max_retries=1,
             )
         return self._llm
 

@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,7 +20,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     max_cost_per_query_usd: float = 0.50
-    agent_timeout_seconds: int = 120
+    # Seconds one LLM request may take before it is abandoned (see FinancialResearchAgent.llm).
+    agent_timeout_seconds: int = Field(default=120, gt=0)
     cache_ttl_seconds: int = 3600
 
 
